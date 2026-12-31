@@ -374,29 +374,53 @@ pub async fn list_buckets(client: &Client) -> Result<Vec<BucketInfo>> {
 /// Note: GetBucketLocation is not supported by all S3-compatible providers
 /// (e.g., Linode Object Storage, DigitalOcean Spaces). Callers should handle
 /// errors gracefully and fall back to the profile's configured region.
+///
+/// It also requires a permission that many bucket policies do not grant, so a
+/// failure falls back to the region header S3 adds to HeadBucket.
 pub async fn get_bucket_region(client: &Client, bucket_name: &str) -> Result<String> {
-    // Use a timeout to prevent hanging on providers that don't support this API
-    let result = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        client.get_bucket_location().bucket(bucket_name).send(),
-    )
-    .await;
+    // One timeout covers both lookups to prevent hanging on providers that
+    // don't support these APIs.
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        match get_bucket_location(client, bucket_name).await {
+            Ok(region) => Ok(region),
+            Err(error) => head_bucket_region(client, bucket_name).await.ok_or(error),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        Err(AppError::S3Error(format!(
+            "Region lookup timed out for '{}'",
+            bucket_name
+        )))
+    })
+}
 
-    let response = match result {
-        Ok(Ok(resp)) => resp,
-        Ok(Err(e)) => {
-            return Err(AppError::S3Error(format!(
+/// Read `x-amz-bucket-region` from HeadBucket. S3 sends it even when it
+/// redirects to another region or denies access to the bucket.
+async fn head_bucket_region(client: &Client, bucket_name: &str) -> Option<String> {
+    match client.head_bucket().bucket(bucket_name).send().await {
+        Ok(output) => output.bucket_region().map(str::to_string),
+        Err(error) => error
+            .raw_response()?
+            .headers()
+            .get("x-amz-bucket-region")
+            .map(str::to_string),
+    }
+    .filter(|region| !region.is_empty())
+}
+
+async fn get_bucket_location(client: &Client, bucket_name: &str) -> Result<String> {
+    let response = client
+        .get_bucket_location()
+        .bucket(bucket_name)
+        .send()
+        .await
+        .map_err(|e| {
+            AppError::S3Error(format!(
                 "GetBucketLocation failed for '{}': {}",
                 bucket_name, e
-            )));
-        }
-        Err(_) => {
-            return Err(AppError::S3Error(format!(
-                "GetBucketLocation timed out for '{}'",
-                bucket_name
-            )));
-        }
-    };
+            ))
+        })?;
 
     // Empty string means us-east-1
     let region = response
@@ -534,6 +558,90 @@ mod tests {
             "unexpected presigned URI: {}",
             request.uri()
         );
+    }
+
+    /// Serve one scripted response per connection and return the raw requests.
+    async fn scripted_server(
+        responses: Vec<&'static str>,
+    ) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let mut requests = Vec::new();
+            for response in responses {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 4096];
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    let read = stream.read(&mut buffer).await.unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                }
+                stream.write_all(response.as_bytes()).await.unwrap();
+                requests.push(String::from_utf8_lossy(&request).to_lowercase());
+            }
+            requests
+        });
+        (endpoint, task)
+    }
+
+    async fn client_for(profile: &Profile, endpoint: &str) -> aws_sdk_s3::Client {
+        let sdk_config = super::load_sdk_config(profile, None).await;
+        let config = build_s3_config(&sdk_config, profile)
+            .to_builder()
+            .endpoint_url(endpoint)
+            .force_path_style(true)
+            .build();
+        aws_sdk_s3::Client::from_conf(config)
+    }
+
+    fn manual_profile() -> Profile {
+        Profile::new(
+            "Manual".into(),
+            CredentialType::Manual {
+                access_key_id: "access-key".into(),
+                secret_access_key: "secret-key".into(),
+            },
+            None,
+        )
+    }
+
+    const LOCATION_DENIED: &str =
+        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    const REDIRECT_TO_US_WEST_2: &str = "HTTP/1.1 301 Moved Permanently\r\nx-amz-bucket-region: us-west-2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+    #[tokio::test]
+    async fn denied_bucket_location_falls_back_to_the_head_bucket_region() {
+        let (endpoint, server) =
+            scripted_server(vec![LOCATION_DENIED, REDIRECT_TO_US_WEST_2]).await;
+        let client = client_for(&manual_profile(), &endpoint).await;
+
+        let region = super::get_bucket_region(&client, "shared-bucket")
+            .await
+            .unwrap();
+
+        assert_eq!(region, "us-west-2");
+        let requests = server.await.unwrap();
+        assert!(requests[0].starts_with("get /shared-bucket"));
+        assert!(requests[1].starts_with("head /shared-bucket"));
+    }
+
+    #[tokio::test]
+    async fn missing_region_header_keeps_the_bucket_location_error() {
+        let (endpoint, server) = scripted_server(vec![LOCATION_DENIED, LOCATION_DENIED]).await;
+        let client = client_for(&manual_profile(), &endpoint).await;
+
+        let error = super::get_bucket_region(&client, "shared-bucket")
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("GetBucketLocation failed"));
+        server.await.unwrap();
     }
 
     #[test]
