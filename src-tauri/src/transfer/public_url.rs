@@ -101,9 +101,32 @@ pub fn build(profile: &Profile, bucket: &str, region: Option<&str>, key: &str) -
     ))
 }
 
+/// Build the plain S3 URL, ignoring any public/CDN URL settings.
+pub fn build_s3(
+    profile: &Profile,
+    bucket: &str,
+    region: Option<&str>,
+    key: &str,
+) -> Result<String> {
+    let mut profile = profile.clone();
+    profile.public_urls = PublicUrls::default();
+    build(&profile, bucket, region, key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s3_urls_ignore_cdn_settings() {
+        let mut p = Profile::new("public".into(), CredentialType::Anonymous, None);
+        p.public_urls.base_url = "https://cdn.example.com".into();
+        assert_eq!(
+            build_s3(&p, "openmeteo", Some("us-west-2"), "data/a b.json").unwrap(),
+            "https://s3.us-west-2.amazonaws.com/openmeteo/data/a%20b.json"
+        );
+    }
+
     #[test]
     fn encodes_literal_keys_and_honors_bucket_roots() {
         let mut p = Profile::new("test".into(), CredentialType::Environment, None);

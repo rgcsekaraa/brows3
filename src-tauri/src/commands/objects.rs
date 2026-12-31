@@ -819,6 +819,19 @@ pub async fn get_presigned_url(
     }
     .or(bucket_region);
 
+    // Nothing to sign with: previews of public objects use the plain S3 URL.
+    if matches!(
+        active_profile.credential_type,
+        crate::credentials::CredentialType::Anonymous
+    ) {
+        return crate::transfer::public_url::build_s3(
+            &active_profile,
+            &bucket_name,
+            bucket_region.as_deref(),
+            &key,
+        );
+    }
+
     let client = {
         let mut s3_manager = s3_state.write().await;
         if let Some(ref region) = bucket_region {

@@ -29,6 +29,9 @@ pub enum CredentialType {
         #[serde(default, skip_serializing)]
         secret_access_key: String,
     },
+
+    /// Unsigned requests for public buckets (like `aws s3 --no-sign-request`)
+    Anonymous,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

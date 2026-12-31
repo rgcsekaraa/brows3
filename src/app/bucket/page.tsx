@@ -100,6 +100,7 @@ function BucketContent() {
   const { data, isLoading, error: initialError, refresh, loadMore, hasMore, isLoadingMore } = useObjects(bucketName || '', bucketRegion, prefix, sortField, sortDirection);
   const addJob = useTransferStore(state => state.addJob);
   const activeProfileId = useProfileStore(state => state.activeProfileId);
+  const isAnonymous = useProfileStore(state => state.profiles.find(profile => profile.id === state.activeProfileId)?.credential_type.type === 'Anonymous');
   const viewKey = JSON.stringify([activeProfileId, bucketName, bucketRegion, prefix]);
 
   // Search State
@@ -1454,7 +1455,7 @@ function BucketContent() {
           </ListItemIcon>
           {selectedObject && isFavorite(selectedObject.key, bucketName || undefined, activeProfileId || undefined) ? 'Remove from Favorites' : 'Add to Favorites'}
         </MenuItem>
-        {!selectedObject?.isFolder && (
+        {!selectedObject?.isFolder && !isAnonymous && (
           <MenuItem onClick={() => {
             if (selectedObject) {
               setPresignedUrlKey(selectedObject.key);

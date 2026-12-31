@@ -82,6 +82,7 @@ Traditional S3 tools often suffer from latency when navigating deep folder struc
 
 #### **Enterprise & Restricted Access**
 - **Direct Bucket Access**: Instantly navigate to specific buckets (e.g., `s3://my-secure-bucket`) even if you don't have `s3:ListBuckets` permission.
+- **Anonymous Access**: Browse and download from public AWS buckets without an account or credentials. See [Public Buckets](#public-buckets-anonymous-access).
 - **Profile-Gated Access**: Create isolated profiles for different AWS accounts or environments.
 - **AWS IAM Identity Center (SSO)**: Use configured AWS SSO profiles through the SDK credential chain, with profile discovery and an AWS CLI v2 browser sign-in action for refreshing cached sessions.
 - **Persistent Secure Profiles**: Manual and S3-compatible profiles survive restarts. macOS uses Keychain, Windows uses Credential Manager, and Linux uses freedesktop Secret Service. Portable mode and native-keychain failures use a plaintext local `secrets.json` fallback (restricted to mode `0600` on Unix) so portable installs remain self-contained.
@@ -151,6 +152,12 @@ Brows3 is focused on fast bucket navigation, deep search, and large-list perform
 ## AWS IAM Identity Center (SSO)
 
 Brows3 uses the AWS SDK credential chain for shared profiles, including IAM Identity Center profiles configured in `~/.aws/config`. Configure the profile with AWS CLI v2 (for example, `aws configure sso`), choose **AWS Profile / IAM Identity Center (SSO)** in Brows3, select the discovered profile, and use **Sign in with AWS SSO** when its cached session needs refreshing. Brows3 reads the resulting temporary credentials through the SDK and does not copy the SSO access token into its profile store. See the [AWS IAM Identity Center CLI guide](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) for profile setup.
+
+## Public Buckets (Anonymous Access)
+
+Many datasets in the [Registry of Open Data on AWS](https://registry.opendata.aws/) can be read without an AWS account. Create a profile with **Anonymous (Public Buckets)**, then open the bucket from **Home > Direct Access**, for example `s3://openmeteo/`. Star the bucket to keep it in Favorites.
+
+Requests are unsigned, equivalent to `aws s3 ls --no-sign-request s3://openmeteo/`, and never use credentials from your environment or AWS config. Set the default region of the profile to the region of the bucket, or include it in the URI: `s3://openmeteo@us-west-2/`. S3 cannot list buckets anonymously, and presigned URLs are unavailable because there is nothing to sign with; use **Copy public URL** instead. The bucket owner decides whether listing and downloads are allowed.
 
 ## S3-Compatible Provider Setup
 

@@ -77,6 +77,12 @@ export BROWS3_S3_TEST_REGION=us-east-1
 cargo test --manifest-path src-tauri/Cargo.toml --all-features --locked -- --ignored
 ```
 
+The anonymous access test only reads from the public `openmeteo` bucket on AWS. It needs internet access but no credentials:
+
+```sh
+cargo test --manifest-path src-tauri/Cargo.toml --locked anonymous_profile_reads -- --ignored
+```
+
 ## CI
 
 Pull requests and manual runs use `.github/workflows/test.yml`. Frontend checks and both browser projects run on Linux. Native tests run on Linux, macOS and Windows. Native jobs use the default feature set so they do not require a frontend export. The Linux job also runs the folder integration test against Garage v1.0.1 in a temporary Docker container.

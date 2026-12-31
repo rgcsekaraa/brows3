@@ -47,6 +47,10 @@ fn build_s3_config(sdk_config: &aws_config::SdkConfig, profile: &Profile) -> aws
 
     builder = builder.request_checksum_calculation(RequestChecksumCalculation::WhenRequired);
 
+    if matches!(profile.credential_type, CredentialType::Anonymous) {
+        builder = builder.allow_no_auth();
+    }
+
     builder.build()
 }
 
@@ -107,6 +111,14 @@ pub(crate) async fn load_sdk_config(
             aws_config::defaults(aws_config::BehaviorVersion::latest())
                 .region(region)
                 .credentials_provider(creds)
+                .load()
+                .await
+        }
+        CredentialType::Anonymous => {
+            // Never fall back to credentials found in the environment.
+            aws_config::defaults(aws_config::BehaviorVersion::latest())
+                .region(region)
+                .no_credentials()
                 .load()
                 .await
         }
@@ -594,5 +606,81 @@ mod tests {
             )
             .is_some());
         assert_eq!(manager.sorted_folder_cache.len(), MAX_SORTED_CACHE_ENTRIES);
+    }
+
+    #[tokio::test]
+    async fn anonymous_requests_are_unsigned() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 4096];
+            while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                let read = stream.read(&mut buffer).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ndata")
+                .await
+                .unwrap();
+            String::from_utf8_lossy(&request).to_lowercase()
+        });
+
+        let profile = Profile::new("Public".into(), CredentialType::Anonymous, None);
+        let sdk_config = super::load_sdk_config(&profile, None).await;
+        let config = build_s3_config(&sdk_config, &profile)
+            .to_builder()
+            .endpoint_url(endpoint)
+            .force_path_style(true)
+            .build();
+        aws_sdk_s3::Client::from_conf(config)
+            .get_object()
+            .bucket("public-bucket")
+            .key("file.txt")
+            .send()
+            .await
+            .unwrap();
+
+        let request = server.await.unwrap();
+        assert!(request.starts_with("get /public-bucket/file.txt"));
+        assert!(!request.contains("authorization:"), "signed: {request}");
+        assert!(!request.contains("x-amz-security-token"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires internet access to the public openmeteo bucket"]
+    async fn anonymous_profile_reads_a_public_aws_bucket() {
+        let profile = Profile::new(
+            "Open-Meteo".into(),
+            CredentialType::Anonymous,
+            Some("us-west-2".into()),
+        );
+        let client = super::build_s3_client(&profile, None).await.unwrap();
+        let listing = client
+            .list_objects_v2()
+            .bucket("openmeteo")
+            .delimiter("/")
+            .send()
+            .await
+            .unwrap();
+        assert!(listing
+            .common_prefixes()
+            .iter()
+            .any(|prefix| prefix.prefix() == Some("data/")));
+
+        let object = client
+            .get_object()
+            .bucket("openmeteo")
+            .key("index.html")
+            .send()
+            .await
+            .unwrap();
+        assert!(!object.body.collect().await.unwrap().into_bytes().is_empty());
     }
 }
