@@ -148,7 +148,8 @@ export type CredentialType =
   | { type: 'Environment' }
   | { type: 'SharedConfig'; profile_name?: string }
   | { type: 'Manual'; access_key_id: string; secret_access_key: string }
-  | { type: 'CustomEndpoint'; endpoint_url: string; access_key_id: string; secret_access_key: string };
+  | { type: 'CustomEndpoint'; endpoint_url: string; access_key_id: string; secret_access_key: string }
+  | { type: 'Anonymous' };
 
 export interface Profile {
   public_urls?: PublicUrlSettings;

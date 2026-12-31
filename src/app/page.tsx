@@ -56,6 +56,7 @@ function HomeContent() {
   const [s3UriInput, setS3UriInput] = useState('');
   
   const activeProfile = profiles.find((p) => p.id === activeProfileId);
+  const isAnonymous = activeProfile?.credential_type.type === 'Anonymous';
 
   const [bucketAction, setBucketAction] = useState<BucketAction | null>(null);
   const [bucketMenu, setBucketMenu] = useState<{ anchor: HTMLElement; name: string; region: string; profileId: string } | null>(null);
@@ -221,6 +222,16 @@ function HomeContent() {
       );
     }
     
+    if (isAnonymous) {
+      return (
+        <Box sx={{ textAlign: 'center', py: 8, bgcolor: 'action.hover', borderRadius: 2, border: '1px dashed', borderColor: 'divider' }}>
+          <Typography variant="h6" color="text.secondary">Anonymous access cannot list buckets</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>Open a public bucket by its URI, such as s3://openmeteo/.</Typography>
+          <Button onClick={() => router.push('/')} sx={{ mt: 2 }}>Enter S3 URI</Button>
+        </Box>
+      );
+    }
+
     if (filteredBuckets.length === 0) {
       return (
         <Box sx={{ textAlign: 'center', py: 8, bgcolor: 'action.hover', borderRadius: 2, border: '1px dashed', borderColor: 'divider' }}>
@@ -446,7 +457,7 @@ function HomeContent() {
             </Box>
             
             <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-              <Button startIcon={<AddIcon />} variant="contained" onClick={() => activeProfileId && setBucketAction({ mode: 'create', profileId: activeProfileId, region: activeProfile.region || 'us-east-1' })}>Create bucket</Button>
+              {!isAnonymous && <Button startIcon={<AddIcon />} variant="contained" onClick={() => activeProfileId && setBucketAction({ mode: 'create', profileId: activeProfileId, region: activeProfile.region || 'us-east-1' })}>Create bucket</Button>}
               <TextField
                 placeholder="Search buckets..."
                 size="small"

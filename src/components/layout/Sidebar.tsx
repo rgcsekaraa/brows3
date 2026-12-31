@@ -59,6 +59,7 @@ export default function Sidebar() {
   // Check if any profiles exist - this gates most UI
   const hasProfiles = profiles.length > 0;
   const hasActiveProfile = !!activeProfileId;
+  const isAnonymous = profiles.find(profile => profile.id === activeProfileId)?.credential_type.type === 'Anonymous';
 
 
   const handleBucketClick = (bucketName: string, region: string) => {
@@ -161,7 +162,7 @@ export default function Sidebar() {
             >
               Buckets ({hasActiveProfile ? buckets.length : 0})
             </Typography>
-            {hasActiveProfile && buckets.length === 0 && !isLoading && (
+            {hasActiveProfile && !isAnonymous && buckets.length === 0 && !isLoading && (
               <Button 
                 size="small" 
                 onClick={() => fetchBuckets()} 
@@ -225,7 +226,7 @@ export default function Sidebar() {
               ))
             ) : (
               <Typography variant="caption" sx={{ px: 2, color: 'text.disabled' }}>
-                No buckets found
+                {isAnonymous ? 'Open public buckets by URI from Home' : 'No buckets found'}
               </Typography>
             )}
           </List>

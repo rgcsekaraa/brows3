@@ -30,6 +30,14 @@ pub async fn list_buckets(
 
     drop(profile_manager);
 
+    // S3 has no anonymous ListBuckets; public buckets are opened by name.
+    if matches!(
+        active_profile.credential_type,
+        crate::credentials::CredentialType::Anonymous
+    ) {
+        return Ok(Vec::new());
+    }
+
     // Get S3 client
     let mut s3_manager = s3_state.write().await;
     let client = s3_manager
@@ -62,6 +70,14 @@ pub async fn list_buckets_with_regions(
         .ok_or_else(|| "No active profile selected".to_string())?;
 
     drop(profile_manager);
+
+    // S3 has no anonymous ListBuckets; public buckets are opened by name.
+    if matches!(
+        active_profile.credential_type,
+        crate::credentials::CredentialType::Anonymous
+    ) {
+        return Ok(Vec::new());
+    }
 
     // Get S3 client
     let mut s3_manager = s3_state.write().await;

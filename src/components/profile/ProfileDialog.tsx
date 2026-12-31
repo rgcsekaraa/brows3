@@ -67,7 +67,7 @@ const AWS_REGIONS = [
   'us-gov-east-1', 'us-gov-west-1',
 ];
 
-type CredentialTypeKey = 'Environment' | 'SharedConfig' | 'Manual' | 'CustomEndpoint';
+type CredentialTypeKey = 'Environment' | 'SharedConfig' | 'Manual' | 'CustomEndpoint' | 'Anonymous';
 
 type ProfileFormData = {
   publicUrls: PublicUrlForm;
@@ -275,6 +275,8 @@ export default function ProfileDialog({ open, onClose, editProfile }: ProfileDia
           access_key_id: formData.accessKeyId, 
           secret_access_key: formData.secretAccessKey 
         };
+      case 'Anonymous':
+        return { type: 'Anonymous' };
     }
   };
   
@@ -644,6 +646,7 @@ export default function ProfileDialog({ open, onClose, editProfile }: ProfileDia
             <MenuItem value="SharedConfig">AWS Profile / IAM Identity Center (SSO)</MenuItem>
             <MenuItem value="Manual">Manual Credentials (AK/SK)</MenuItem>
             <MenuItem value="CustomEndpoint">Custom S3 / Compatibility Mode</MenuItem>
+            <MenuItem value="Anonymous">Anonymous (Public Buckets)</MenuItem>
           </Select>
         </FormControl>
         
@@ -730,6 +733,12 @@ export default function ProfileDialog({ open, onClose, editProfile }: ProfileDia
           </Box>
         )}
         
+        {formData.credentialType === 'Anonymous' && (
+          <Alert severity="info" sx={{ borderRadius: 2 }}>
+            Requests are sent without credentials, so only public AWS buckets work. S3 cannot list public buckets: open one from Home with its URI, such as <code>s3://openmeteo/</code>. Set the default region to the region of the bucket.
+          </Alert>
+        )}
+
         {(formData.credentialType === 'Manual' || formData.credentialType === 'CustomEndpoint') && (
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: 3, borderRadius: 3, border: '1px dashed', borderColor: 'divider', bgcolor: alpha(theme.palette.background.paper, 0.3) }}>
                 {formData.credentialType === 'CustomEndpoint' && (
@@ -782,7 +791,7 @@ export default function ProfileDialog({ open, onClose, editProfile }: ProfileDia
         <PublicUrlFields value={formData.publicUrls} onChange={value => updateField('publicUrls', value)} />
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Button
+            {formData.credentialType !== 'Anonymous' && <Button
               variant="text"
               onClick={handleTestConnection}
               disabled={testing}
@@ -790,7 +799,7 @@ export default function ProfileDialog({ open, onClose, editProfile }: ProfileDia
               sx={{ borderRadius: 100, fontWeight: 700, px: 2 }}
             >
               Test Connection
-            </Button>
+            </Button>}
             
             {testResult && (
               <Chip 
