@@ -45,7 +45,7 @@ fn build_s3_config(sdk_config: &aws_config::SdkConfig, profile: &Profile) -> aws
             .response_checksum_validation(ResponseChecksumValidation::WhenRequired);
     }
 
-    builder = builder.request_checksum_calculation(RequestChecksumCalculation::WhenRequired);
+    builder = builder.request_checksum_calculation(RequestChecksumCalculation::WhenSupported);
 
     builder.build()
 }
@@ -549,7 +549,7 @@ mod tests {
         let result = build_s3_config(&config, &profile);
         assert_eq!(
             result.request_checksum_calculation(),
-            Some(&aws_sdk_s3::config::RequestChecksumCalculation::WhenRequired)
+            Some(&aws_sdk_s3::config::RequestChecksumCalculation::WhenSupported)
         );
         assert_eq!(
             result.response_checksum_validation(),
